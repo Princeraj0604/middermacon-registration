@@ -1,6 +1,5 @@
 const mongoose = require('mongoose');
 const {Schema} = mongoose;
-const Registration = require('./registration');
 const {randomUUID} = require('node:crypto');
 const User = require('./user');
 
@@ -8,7 +7,7 @@ const User = require('./user');
 const membershipSchema = new Schema({
     type:{
         type: String,
-        enum: ['LM','PLM','ALM'],
+        enum: ['LM','PLM'],
         required: true
     },
     number:{
@@ -21,6 +20,36 @@ const membershipSchema = new Schema({
     _id:false,
     strict:'throw'
 });
+
+// Empty optional text inputs from the form are not stored.
+function optionalText(value){
+    if(typeof value === 'string'){
+        return value.trim() || undefined;
+    }
+    return value;
+}
+
+function isIadvlCategory(){
+    return this.category === 'LM' || this.category === 'PLM';
+}
+
+// Keep calendar dates unambiguous, including DD-MM-YYYY from the form.
+function parseBirthDate(value){
+    if(value == null || value === '') return undefined;
+    if(value instanceof Date) return value;
+    if(typeof value !== 'string') throw new Error('Invalid date of birth.');
+
+    const input = value.trim().replace(/^(\d{2})-(\d{2})-(\d{4})$/, '$3-$2-$1');
+    const day = input.slice(0,10);
+    const date = new Date(day);
+
+    if(!/^\d{4}-\d{2}-\d{2}(T|$)/.test(input) ||
+        Number.isNaN(date.getTime()) || date.toISOString().slice(0,10) !== day){
+        throw new Error('Invalid date of birth.');
+    }
+
+    return input.length === 10 ? date : new Date(input);
+}
 
 // Registration Schema
 const registrationSchema = new Schema({
@@ -57,6 +86,12 @@ const registrationSchema = new Schema({
         required: true,
         immutable: true
     },
+    // Steps 1, 2 and 3 are separate form selections.
+    category:{
+        type: String,
+        enum: ['LM','PLM','FOREIGN'],
+        required: true
+    },
     delegateType:{
         type: String,
         enum: ['INDIAN','FOREIGN'],
@@ -78,15 +113,14 @@ const registrationSchema = new Schema({
     },
     membership:{
         type: membershipSchema,
-        required: function(){
-            return this.delegateType === 'INDIAN';
-        }
+        required: isIadvlCategory
     },
 
     // Personal Details
     personal:{
         title:{
             type: String,
+            enum: ['Dr.','Prof.','Mr.','Mrs.','Ms.'],
             required: true,
             trim: true,
             maxLength: 25
@@ -109,7 +143,7 @@ const registrationSchema = new Schema({
             trim: true,
             lowercase: true,
             maxLength: 254,
-            match: /^[^\s@]+@[^\s@]+\.[^\s@.]+$/
+            match: /^[^\s@.]+(?:\.[^\s@.]+)*@[^\s@.]+(?:\.[^\s@.]+)+$/
         },
         badgeName:{
             type: String,
@@ -119,18 +153,21 @@ const registrationSchema = new Schema({
         },
         designation:{
             type: String,
+            set: optionalText,
             trim: true,
             minLength: 1,
             maxLength: 140
         },
         gender:{
             type: String,
+            enum: ['Male','Female'],
             required: true,
             trim: true,
             maxLength: 40
         },
         dateOfBirth:{
-            type: Date
+            type: Date,
+            set: parseBirthDate
         },
         age:{
             type: Number,
@@ -158,25 +195,27 @@ const registrationSchema = new Schema({
         },
         telephoneNumber:{
             type: String,
+            set: optionalText,
             trim: true,
             minLength: 1,
             maxLength: 30
         },
         mealPreference:{
             type: String,
+            enum: ['Veg','Non-Veg'],
             required: true,
             trim: true,
             maxLength: 50
         },
         councilName:{
             type: String,
-            required: true,
+            required: isIadvlCategory,
             trim: true,
             maxLength: 180
         },
         councilNumber:{
             type: String,
-            required: true,
+            required: isIadvlCategory,
             trim: true,
             maxLength: 70
         }
@@ -232,15 +271,17 @@ const registrationSchema = new Schema({
         },
         hodLetter:{
             type: String,
+            set: optionalText,
             trim: true,
             minLength: 1,
             maxLength: 300,
             required: function(){
-                return this.registrationCategory === 'PG';
+                return this.category === 'PLM';
             }
         },
         ageProof:{
             type: String,
+            set: optionalText,
             trim: true,
             minLength: 1,
             maxLength: 300,
@@ -250,46 +291,40 @@ const registrationSchema = new Schema({
         }
     },
 
-    // Accompanying Person Details
+    // Step 4. The number of entries gives the selected guest count.
     accompanyingPersons:[
         {
             _id: false,
-            name:{
-                type: String,
-                required: true,
-                trim: true,
-                maxLength: 160
-            },
-            age:{
-                type: Number,
-                required: true,
-                min: 0,
-                max: 130,
-                validate: Number.isInteger
-            },
             title:{
                 type: String,
+                required: true,
                 trim: true,
-                minLength: 1,
                 maxLength: 25
+            },
+            name:{
+                type: String,
+                trim: true,
+                set: optionalText,
+                maxLength: 160
             },
             gender:{
                 type: String,
                 trim: true,
-                minLength: 1,
-                maxLength: 40
+                set: optionalText,
+                enum: ['Male','Female']
+            },
+            age:{
+                type: Number,
+                min: 0,
+                max: 130,
+                set: optionalText,
+                validate: Number.isInteger
             },
             relation:{
                 type: String,
                 trim: true,
-                minLength: 1,
+                set: optionalText,
                 maxLength: 70
-            },
-            mealPreference:{
-                type: String,
-                trim: true,
-                minLength: 1,
-                maxLength: 50
             },
             fee:{
                 type: Number,
@@ -309,7 +344,7 @@ const registrationSchema = new Schema({
                 trim: true,
                 uppercase: true,
                 maxLength: 16,
-                match: /^W[1-9]\d*$/
+                match: /^W([1-9]|1[0-8])$/
             },
             title:{
                 type: String,
@@ -349,7 +384,7 @@ const registrationSchema = new Schema({
                 trim: true,
                 uppercase: true,
                 maxLength: 16,
-                match: /^M[1-9]\d*$/
+                match: /^M[1-6]$/
             },
             title:{
                 type: String,
@@ -379,7 +414,14 @@ const registrationSchema = new Schema({
         }
     ],
 
-    // Registration Fee Details
+    // Step 7. Recalculate the quote when the payment mode changes.
+    paymentMode:{
+        type: String,
+        enum: ['CARD','NEFT','QR'],
+        set: optionalText
+    },
+
+    // Step 6. Server-calculated fees
     // Amounts are stored in paise or cents
     feeSummary:{
         status:{
@@ -391,12 +433,7 @@ const registrationSchema = new Schema({
         currency:{
             type: String,
             enum: ['INR','USD'],
-            required: true,
-            default: function(){
-                return this.delegateType === 'FOREIGN'
-                    ? 'USD'
-                    : 'INR';
-            }
+            required: true
         },
         pricingVersion:{
             type: String,
@@ -440,12 +477,17 @@ const registrationSchema = new Schema({
             min: 0,
             validate: Number.isSafeInteger
         },
+        grandTotal:{
+            type: Number,
+            min: 0,
+            validate: Number.isSafeInteger
+        },
         bankCharge:{
             type: Number,
             min: 0,
             validate: Number.isSafeInteger
         },
-        grandTotal:{
+        totalAmountPayable:{
             type: Number,
             min: 0,
             validate: Number.isSafeInteger
@@ -498,109 +540,82 @@ function slabFor(date){
     return 'ON_SPOT';
 }
 
-// Fee Calculation
-function validAmount(value){
-    return Number.isSafeInteger(value) && value >= 0;
+// Step 3 rates in whole rupees or dollars, ordered by registration slab.
+const rates = {
+    EARLY_BIRD: {MEMBER:6000, PG:5000, SENIOR:0, FOREIGN:250},
+    REGULAR:    {MEMBER:10000, PG:8000, SENIOR:0, FOREIGN:300},
+    LATE:       {MEMBER:15000, PG:10000, SENIOR:0, FOREIGN:350},
+    ON_SPOT:    {MEMBER:18000, PG:15000, SENIOR:0, FOREIGN:500}
+};
+
+// Only these paid extras were confirmed in the form.
+const indianOnSpot = {person: 15000 * 100, masterclass: 2500 * 100};
+
+function rateAmount(amount, basisPoints){
+    // Round once to the nearest paisa or cent.
+    return Number((BigInt(amount) * BigInt(basisPoints) + 5000n) / 10000n);
 }
 
-function sumFees(items){
-    let total = 0;
-
+function setItemFees(items, rate){
     for(const item of items){
-        if(!validAmount(item?.fee)){
-            throw new Error('Confirm every fee before pricing.');
-        }
-
-        total += item.fee;
+        item.fee = rate;
     }
+    if(!items.length) return 0;
+    if(rate === undefined) return undefined;
 
-    return total;
+    return items.length * rate;
 }
 
-function calculateFees(registration, fees){
-    const accompanyingFee = sumFees(
-        registration.accompanyingPersons
-    );
-
-    const workshopFee = sumFees(
-        registration.workshops
-    );
-
-    const masterclassFee = sumFees(
-        registration.masterclasses
-    );
-
-    const subtotal =
-        fees.registrationFee +
-        accompanyingFee +
-        workshopFee +
-        masterclassFee;
-
-    if(!validAmount(subtotal)){
-        throw new Error('Invalid subtotal.');
-    }
-
-    // 1800 basis points = 18% GST
-    const gstAmount = Number(
-        (BigInt(subtotal) * BigInt(fees.gstRateBps) + 5000n)
-        / 10000n
-    );
-
-    const grandTotal = subtotal + gstAmount + fees.bankCharge;
-
-    if(!validAmount(grandTotal)){
-        throw new Error('Invalid total.');
-    }
-
-    return {
-        accompanyingFee,
-        workshopFee,
-        masterclassFee,
-        subtotal,
-        gstAmount,
-        grandTotal
-    };
-}
-
-function applyPricing({
-    registrationFee,
-    gstRateBps,
-    bankCharge = 0,
-    pricingVersion,
-    currency
-}){
-    const expected = this.delegateType === 'FOREIGN'
-        ? 'USD'
-        : 'INR';
-
-    if(
-        currency !== expected ||
-        !validAmount(registrationFee) ||
-        !validAmount(gstRateBps) ||
-        gstRateBps > 10000 ||
-        !validAmount(bankCharge) ||
-        typeof pricingVersion !== 'string' ||
-        !pricingVersion.trim()
-    ){
-        throw new Error('Supply the approved price, currency, tax and version.');
-    }
-
+// Ignore amounts supplied by the browser. Recalculate when selections change.
+function applyPricing({paymentMode = this.paymentMode} = {}){
+    this.paymentMode = paymentMode;
+    const foreign = this.delegateType === 'FOREIGN';
     const fees = {
-        status:'PRICED',
-        currency,
-        registrationFee,
-        gstRateBps,
-        bankCharge,
-        pricingVersion
+        status: 'REVIEW',
+        currency: foreign ? 'USD' : 'INR',
+        pricingVersion: 'MD26-2026'
     };
 
-    const totals = calculateFees(this, fees);
+    const base = rates[this.registrationSlab]?.[this.registrationCategory];
+    if(!Number.isSafeInteger(base) ||
+        !['INDIAN','FOREIGN'].includes(this.delegateType) ||
+        (this.paymentMode && !['QR','NEFT','CARD'].includes(this.paymentMode)) ||
+        foreign !== (this.registrationCategory === 'FOREIGN')){
+        this.feeSummary = fees;
+        return this.feeSummary;
+    }
 
-    this.feeSummary = {
-        ...fees,
-        ...totals
-    };
+    fees.registrationFee = base * 100;
+    const onSpot = this.registrationSlab === 'ON_SPOT';
+    const extras = !foreign && onSpot ? indianOnSpot : {};
 
+    fees.accompanyingFee = setItemFees(this.accompanyingPersons, extras.person);
+    fees.workshopFee = setItemFees(this.workshops, onSpot ? 0 : undefined);
+    fees.masterclassFee = setItemFees(this.masterclasses, extras.masterclass);
+
+    // Do not reuse rupee prices as dollar prices or carry over a previous total.
+    const bankTransfer = this.paymentMode === 'QR' || this.paymentMode === 'NEFT';
+    const unknownRate = fees.accompanyingFee === undefined ||
+        fees.workshopFee === undefined || fees.masterclassFee === undefined;
+
+    // Foreign transfer options still need confirmation from the organiser.
+    if(unknownRate || (foreign && bankTransfer)){
+        this.feeSummary = fees;
+        return this.feeSummary;
+    }
+
+    fees.subtotal = fees.registrationFee + fees.accompanyingFee +
+        fees.workshopFee + fees.masterclassFee;
+    fees.gstRateBps = 1800;
+    fees.gstAmount = rateAmount(fees.subtotal, fees.gstRateBps);
+    fees.grandTotal = fees.subtotal + fees.gstAmount;
+
+    // Before a payment mode is chosen, the page shows the card estimate.
+    fees.bankCharge = bankTransfer ? 0 : rateAmount(fees.grandTotal, 250);
+    fees.totalAmountPayable = fees.grandTotal + fees.bankCharge;
+    fees.status = 'PRICED';
+
+    this.feeSummary = fees;
     return this.feeSummary;
 }
 
@@ -620,166 +635,58 @@ function ageAtEvent(birthDate){
         : years;
 }
 
-// Fee Validation
-function checkPricing(doc){
-    const fees = doc.feeSummary;
-
-    if(!fees){
-        doc.invalidate(
-            'feeSummary',
-            'A fee summary is required.'
-        );
-        return;
+// Step 1 controls membership, HOD letter and council details.
+function checkPersonalDetails(doc){
+    if(doc.category === 'FOREIGN'){
+        doc.membership = undefined;
+        doc.personal.councilName = undefined;
+        doc.personal.councilNumber = undefined;
+    }else if(doc.membership){
+        // Keep membership.type for compatibility, using only Step 1 as its source.
+        doc.membership.type = doc.category;
     }
 
-    const currency = doc.delegateType === 'FOREIGN'
-        ? 'USD'
-        : 'INR';
+    if(doc.category !== 'PLM') doc.documents.hodLetter = undefined;
+    if(doc.registrationCategory !== 'SENIOR') doc.documents.ageProof = undefined;
 
-    if(fees.currency !== currency){
-        doc.invalidate(
-            'feeSummary.currency',
-            'Check the delegate currency.'
-        );
-    }
-
-    if(
-        doc.registrationCategory === 'SENIOR' &&
-        fees.registrationFee != null &&
-        fees.registrationFee !== 0
-    ){
-        doc.invalidate(
-            'feeSummary.registrationFee',
-            'Senior registration is free.'
-        );
-    }
-
-    if(fees.status !== 'PRICED'){
-        if(fees.grandTotal !== undefined){
-            doc.invalidate(
-                'feeSummary.grandTotal',
-                'Wait for the price review.'
-            );
+    // Retain the event date used in the original schema for age calculations.
+    const dob = doc.personal.dateOfBirth;
+    if(dob){
+        if(dayInIndia(dob) > dayInIndia(new Date())){
+            doc.invalidate('personal.dateOfBirth','Birth date cannot be in the future.');
         }
-
-        if(doc.registrationStatus === 'CONFIRMED'){
-            doc.invalidate(
-                'registrationStatus',
-                'Confirm the price first.'
-            );
-        }
-
-        return;
+        doc.personal.age = ageAtEvent(dob);
     }
 
-    if(!fees.pricingVersion){
-        doc.invalidate(
-            'feeSummary.pricingVersion',
-            'Supply the price list version.'
-        );
-    }
-
-    for(const field of [
-        'registrationFee',
-        'gstRateBps',
-        'bankCharge'
-    ]){
-        if(!validAmount(fees[field])){
-            doc.invalidate(
-                'feeSummary.' + field,
-                'A whole, nonnegative value is required.'
-            );
-            return;
-        }
-    }
-
-    for(const group of [
-        'accompanyingPersons',
-        'workshops',
-        'masterclasses'
-    ]){
-        if(!doc[group]) return;
-
-        for(const [index, item] of doc[group].entries()){
-            if(!validAmount(item?.fee)){
-                doc.invalidate(
-                    group + '.' + index + '.fee',
-                    'Enter the price, including zero for free items.'
-                );
-                return;
-            }
-        }
-    }
-
-    try{
-        const totals = calculateFees(doc, fees);
-
-        for(const [field, value] of Object.entries(totals)){
-            if(fees[field] !== value){
-                doc.invalidate(
-                    'feeSummary.' + field,
-                    'Recalculate the fee breakdown.'
-                );
-            }
-        }
-    }
-    catch(error){
-        doc.invalidate('feeSummary',error.message);
+    if(doc.registrationCategory === 'SENIOR' && !(doc.personal.age > 70)){
+        doc.invalidate('personal.age','Age must exceed 70.');
     }
 }
 
-// Workshop and Masterclass Validation
+// Distinct workshops may share a time slot. The same code cannot be selected twice.
 function checkSessions(doc){
-    const selected = [];
     const codes = new Set();
 
     for(const group of ['workshops','masterclasses']){
-        for(const [index, item] of (doc[group] || []).entries()){
-
+        for(const [index,item] of doc[group].entries()){
             const path = group + '.' + index;
 
-            if(!item) continue;
-
             if(codes.has(item.code)){
-                doc.invalidate(
-                    path + '.code',
-                    'Duplicate session.'
-                );
+                doc.invalidate(path + '.code','Duplicate session.');
             }
-
             codes.add(item.code);
 
             if(!item.startsAt || !item.endsAt) continue;
 
-            const start = dayInIndia(item.startsAt);
-            const end = dayInIndia(item.endsAt);
+            const day = group === 'workshops'
+                ? eventStart
+                : (['M1','M2','M3'].includes(item.code) ? '2026-09-12' : eventEnd);
 
-            if(
-                item.endsAt <= item.startsAt ||
-                start < eventStart ||
-                end > eventEnd ||
-                start !== end
-            ){
-                doc.invalidate(
-                    path + '.startsAt',
-                    'Select a session during 11-13 September 2026.'
-                );
+            if(item.endsAt <= item.startsAt ||
+                dayInIndia(item.startsAt) !== day ||
+                dayInIndia(item.endsAt) !== day){
+                doc.invalidate(path + '.startsAt','Check the event day and session times.');
             }
-
-            for(const previous of selected){
-                if(
-                    item.startsAt < previous.endsAt &&
-                    item.endsAt > previous.startsAt
-                ){
-                    doc.invalidate(
-                        path + '.startsAt',
-                        'Overlaps with ' + previous.code
-                    );
-                    break;
-                }
-            }
-
-            selected.push(item);
         }
     }
 }
@@ -805,41 +712,29 @@ function validateRegistration(){
         );
     }
 
-    if(
-        this.personal?.dateOfBirth &&
-        ageAtEvent(this.personal.dateOfBirth) !== this.personal.age
-    ){
-        this.invalidate(
-            'personal.age',
-            'Enter the age on 11 September 2026.'
-        );
-    }
+    checkPersonalDetails(this);
 
-    if(
-        this.registrationCategory === 'SENIOR' &&
-        !(this.personal?.age > 70)
-    ){
-        this.invalidate(
-            'personal.age',
-            'Age must exceed 70.'
-        );
-    }
-
-    for(const group of [
-        'accompanyingPersons',
-        'workshops',
-        'masterclasses'
-    ]){
-        if(!this[group] || this[group].some(item => !item)){
-            this.invalidate(
-                group,
-                'Enter valid items or leave the list empty.'
-            );
+    for(const group of ['accompanyingPersons','workshops','masterclasses']){
+        if(!Array.isArray(this[group]) || this[group].some(item => !item)){
+            this.invalidate(group,'Enter valid items or leave the list empty.');
+            return;
         }
     }
 
+    if(this.accompanyingPersons.length > 4){
+        this.invalidate('accompanyingPersons','Select up to four people.');
+    }
+
     checkSessions(this);
-    checkPricing(this);
+    const fees = this.applyPricing();
+
+    if(this.registrationStatus === 'CONFIRMED'){
+        if(fees.status !== 'PRICED'){
+            this.invalidate('registrationStatus','Confirm the price first.');
+        }else if(fees.totalAmountPayable > 0 && !this.paymentMode){
+            this.invalidate('paymentMode','Select the payment mode.');
+        }
+    }
 }
 
 // Check User and Registration Status
@@ -863,14 +758,15 @@ async function checkRegistration(){
 
     if(
         this.registrationStatus === 'CONFIRMED' &&
-        this.feeSummary.grandTotal > 0
+        this.feeSummary.totalAmountPayable > 0
     ){
         const paid = await this.constructor.db
         .collection('payments')
         .findOne({
             registrationId: this._id,
             status: 'VERIFIED',
-            amount: this.feeSummary.grandTotal,
+            mode: this.paymentMode,
+            amount: this.feeSummary.totalAmountPayable,
             currency: this.feeSummary.currency
         },{
             projection:{_id:1},

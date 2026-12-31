@@ -4,13 +4,13 @@ const bcrypt = require('bcrypt');
 
 const userSchema = new Schema({
     email:{
-        type: String,
-        required: true,
-        trim: true,
-        lowercase: true,
-        maxLength: 254,
-        match: /^[^\s@]+@[^\s@]+\.[^\s@.]+$/
-    },
+    type: String,
+    required: true,
+    trim: true,
+    lowercase: true,
+    maxLength: 254,
+    match: /^[^\s@.]+(?:\.[^\s@.]+)*@[^\s@.]+(?:\.[^\s@.]+)+$/
+},
     passwordHash:{
         type: String,
         required: true,
